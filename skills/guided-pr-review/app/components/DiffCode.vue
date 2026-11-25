@@ -67,15 +67,20 @@ export async function highlightLines(texts: string[], path: string): Promise<Cod
 }
 
 // Colour the rows of a diff. Context and added rows take the new side; removed rows the old side.
-export async function highlightRows(rows: { kind: string, text: string }[], path: string): Promise<(CodeToken[] | null)[] | null> {
+export async function highlightRows(rows: { kind: string, text: string, gap?: boolean }[], path: string): Promise<(CodeToken[] | null)[] | null> {
   const result: (CodeToken[] | null)[] = rows.map(() => null)
-  for (const side of ['old', 'new']) {
-    const sideRows = rows.map((row, index) => ({ row, index })).filter(({ row }) => row.kind !== 'meta' && row.kind !== (side === 'old' ? 'add' : 'del'))
-    const lines = await highlightLines(sideRows.map(({ row }) => row.text), path)
-    if (!lines) return null
-    sideRows.forEach(({ row, index }, at) => {
-      if (side === 'new' || row.kind === 'del') result[index] = lines[at] || null
-    })
+  // Each part between two gaps is coloured on its own: the skipped lines can close a comment or string that opens before the gap.
+  const parts: { row: { kind: string, text: string }, index: number }[][] = [[]]
+  rows.forEach((row, index) => (row.gap ? parts.push([]) : parts.at(-1)!.push({ row, index })))
+  for (const part of parts) {
+    for (const side of ['old', 'new']) {
+      const sideRows = part.filter(({ row }) => row.kind !== 'meta' && row.kind !== (side === 'old' ? 'add' : 'del'))
+      const lines = await highlightLines(sideRows.map(({ row }) => row.text), path)
+      if (!lines) return null
+      sideRows.forEach(({ row, index }, at) => {
+        if (side === 'new' || row.kind === 'del') result[index] = lines[at] || null
+      })
+    }
   }
   return result
 }

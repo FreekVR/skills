@@ -129,3 +129,13 @@ test('in the diff since your review, a removed line takes no remark, and a remar
   await expectPoll(() => review.remark('Why 1000?'));
   expect(review.remark('Why 1000?')).toMatchObject({ hunkId: H.cache, line: 2, side: 'RIGHT' });
 });
+
+test('a comment that opens before a gap does not colour the code after the gap', async ({ page }) => {
+  await openReview(page, { mutate: (data) => {
+    reReview(data);
+    data.changesSince.hunks[H.cache] = { oldStart: 1, oldLines: 10, newStart: 1, newLines: 10, lines: [' /**', '@@ -10,1 +10,1 @@', '-const TTL = 60 * 60;', '+const TTL = 60 * 1000;'] };
+  } });
+  await page.goto(page.url().replace(/\/?$/, '/A2'));
+  const added = page.getByRole('region', { name: 'Diff of src/cache.ts' }).locator('tr', { hasText: '60 * 1000' });
+  await expect(added.locator('td.code span', { hasText: /^const$/ })).toHaveCount(1);
+});
