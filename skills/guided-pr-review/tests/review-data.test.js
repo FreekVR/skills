@@ -240,7 +240,7 @@ test('reviewDir rejects input that is not <owner>/<repo> and a PR number', () =>
 });
 
 test('mergeHunks keeps explanations of unchanged hunks only', () => {
-  const previous = [{ id: 'a', explanation: 'old a', explanationMore: 'more a' }, { id: 'gone', explanation: 'x' }];
+  const previous = [{ id: 'a', lines: [], explanation: 'old a', explanationMore: 'more a' }, { id: 'gone', lines: ['+gone'], explanation: 'x' }];
   const merged = mergeHunks([{ id: 'a', lines: [] }, { id: 'b', lines: [] }], previous);
   assert.deepStrictEqual(merged, [
     { id: 'a', lines: [], explanation: 'old a', explanationMore: 'more a' },
@@ -775,7 +775,7 @@ test('check --diff passes when review.json holds exactly the hunks of the diff',
 test('check --diff reports a hunk that review.json dropped and a hunk that is not in the diff', (t) => {
   const hunks = parseDiff(DIFF);
   const dropped = hunks[0];
-  const review = { hunks: [...hunks.slice(1), { id: 'zzzzzzzz', file: 'src/extra.ts' }], notInAnyFlow: [...hunks.slice(1).map((hunk) => hunk.id), 'zzzzzzzz'] };
+  const review = { hunks: [...hunks.slice(1), { id: 'zzzzzzzz', file: 'src/extra.ts', lines: ['+extra'] }], notInAnyFlow: [...hunks.slice(1).map((hunk) => hunk.id), 'zzzzzzzz'] };
   const result = runReviewData(t, { 'pr.diff': DIFF, 'review.json': JSON.stringify(review) }, 'check', '@review.json', '--diff', '@pr.diff');
   assert.strictEqual(result.status, 1);
   assert.ok(result.stdout.includes(`diff: hunk ${dropped.id} of ${dropped.file} is not in review.json`));
@@ -828,7 +828,7 @@ test('hunks makes every file in generated.files one hunk', (t) => {
 
 test('check names the command that repairs a diff or wholeFiles problem', (t) => {
   const hunks = parseDiff(DIFF);
-  const review = { hunks: [...hunks.slice(1), { id: 'zzzzzzzz', file: 'src/extra.ts' }], notInAnyFlow: [], generated: { files: [{ path: 'src/cache.ts', reason: 'name' }] } };
+  const review = { hunks: [...hunks.slice(1), { id: 'zzzzzzzz', file: 'src/extra.ts', lines: ['+extra'] }], notInAnyFlow: [], generated: { files: [{ path: 'src/cache.ts', reason: 'name' }] } };
   const result = runReviewData(t, { 'pr.diff': DIFF, 'review.json': JSON.stringify(review) }, 'check', '@review.json', '--diff', '@pr.diff');
   const lines = result.stdout.split('\n').filter((line) => line.startsWith('diff:') || line.startsWith('generated:'));
   assert.ok(lines.includes('generated: src/cache.ts is not in wholeFiles; run hunks again'), lines.join('\n'));
@@ -978,8 +978,8 @@ ${oldFile === file ? '' : `similarity index 90%\nrename from ${oldFile}\nrename 
 +${to}
 `;
 // The PR's diff at the commit of the user's review, and now: a.ts changed since, b.ts is the same, c.ts moved to lib/c.ts.
-const OLD_DIFF = fileDiff('a.ts', 'x', 'y') + fileDiff('b.ts', 'x', 'y') + fileDiff('c.ts', 'x', 'y');
-const NEW_DIFF = fileDiff('a.ts', 'x', 'z') + fileDiff('b.ts', 'x', 'y') + fileDiff('lib/c.ts', 'x', 'y', 'c.ts');
+const OLD_DIFF = fileDiff('a.ts', 'x', 'y') + fileDiff('b.ts', 'x', 'y') + fileDiff('c.ts', 'x', 'c');
+const NEW_DIFF = fileDiff('a.ts', 'x', 'z') + fileDiff('b.ts', 'x', 'y') + fileDiff('lib/c.ts', 'x', 'c', 'c.ts');
 const sinceReview = (extra = {}) => ({
   pr: { headSha: 'head2' },
   viewer: { login: 'me' },
@@ -1016,7 +1016,8 @@ test('since with both diffs lists the files changed or moved since the review, a
     to: 'head2',
     files: [{ path: 'a.ts' }, { path: 'lib/c.ts', previousPath: 'c.ts' }],
   });
-  assert.strictEqual(Object.keys(hunks).length, 2);
+  // The hunk of lib/c.ts only moved, so it keeps its ID and is not a changed hunk.
+  assert.deepStrictEqual(Object.keys(hunks), [parseDiff(NEW_DIFF)[0].id]);
   assert.match(result.stdout, /^a\.ts$/m);
   assert.match(result.stdout, /^lib\/c\.ts \(moved from c\.ts\)$/m);
 });
@@ -1102,7 +1103,6 @@ test('since with a since diff writes the lines of each changed hunk that changed
   const id = (file) => next.find((hunk) => hunk.file === file).id;
   assert.deepStrictEqual(readReview(result.dir).changesSince.hunks, {
     [id('a.ts')]: { oldStart: 1, oldLines: 1, newStart: 1, newLines: 1, lines: ['-y', '+z'] },
-    [id('lib/c.ts')]: {},
   });
 });
 
@@ -1120,4 +1120,102 @@ test('checkSince names a key in hunks that is not a hunk', () => {
   const [hunk] = parseDiff(NEW_DIFF);
   const review = sinceReview({ changesSince: { from: 'head1', to: 'head2', summary: 's', files: [], hunks: { [hunk.id]: {}, gone1: {} } } });
   assert.deepStrictEqual(checkSince(review), ['since: hunks has gone1, which is not a hunk; run since again']);
+});
+
+// A file that the PR adds, with the lines a, b and c in two hunks of a whole-less diff.
+const addedFile = (file, first = 'a', last = 'c') => `diff --git a/${file} b/${file}
+new file mode 100644
+--- /dev/null
++++ b/${file}
+@@ -0,0 +1,2 @@
++${first}
++b
+@@ -0,0 +20,1 @@
++${last}
+`;
+
+test('hunks: the hunks of a file that only moved keep their IDs and explanations', (t) => {
+  const first = runReviewData(t, { 'pr.diff': addedFile('src/A.php') }, 'hunks', '@pr.diff', '@review.json');
+  const review = readReview(first.dir);
+  review.hunks.forEach((hunk) => { hunk.explanation = `About ${hunk.id}.`; });
+  const moved = runReviewData(t, { 'pr.diff': addedFile('lib/A.php'), 'review.json': JSON.stringify(review) }, 'hunks', '@pr.diff', '@review.json');
+  const after = readReview(moved.dir).hunks;
+  assert.deepStrictEqual(after.map((hunk) => [hunk.id, hunk.file, hunk.explanation]), review.hunks.map((hunk) => [hunk.id, 'lib/A.php', `About ${hunk.id}.`]));
+});
+
+test('hunks: a whole file that moved keeps its ID and explanation, and its new path is whole too', (t) => {
+  const first = runReviewData(t, { 'pr.diff': addedFile('src/A.php') }, 'hunks', '@pr.diff', '@review.json', '--whole', 'src/A.php');
+  const review = readReview(first.dir);
+  const [hunk] = review.hunks;
+  hunk.explanation = 'About the whole file.';
+  const moved = runReviewData(t, { 'pr.diff': addedFile('lib/A.php'), 'review.json': JSON.stringify(review) }, 'hunks', '@pr.diff', '@review.json');
+  const after = readReview(moved.dir);
+  assert.deepStrictEqual(after.hunks.map((one) => [one.id, one.file, one.explanation]), [[hunk.id, 'lib/A.php', 'About the whole file.']]);
+  assert.ok(after.wholeFiles.includes('lib/A.php'));
+});
+
+test('hunks: a moved file with one changed hunk keeps the ID of its unchanged hunk only', (t) => {
+  const first = runReviewData(t, { 'pr.diff': addedFile('src/A.php') }, 'hunks', '@pr.diff', '@review.json');
+  const before = readReview(first.dir).hunks;
+  const moved = runReviewData(t, { 'pr.diff': addedFile('lib/A.php', 'a', 'd'), 'review.json': JSON.stringify(readReview(first.dir)) }, 'hunks', '@pr.diff', '@review.json');
+  const after = readReview(moved.dir).hunks;
+  assert.strictEqual(after[0].id, before[0].id);
+  assert.notStrictEqual(after[1].id, before[1].id);
+});
+
+test('hunks: equal hunks in two moved files get new IDs, so they cannot swap', (t) => {
+  const first = runReviewData(t, { 'pr.diff': addedFile('src/A.php') + addedFile('src/B.php') }, 'hunks', '@pr.diff', '@review.json');
+  const before = new Set(readReview(first.dir).hunks.map((hunk) => hunk.id));
+  const moved = runReviewData(t, { 'pr.diff': addedFile('lib/A.php') + addedFile('lib/B.php'), 'review.json': JSON.stringify(readReview(first.dir)) }, 'hunks', '@pr.diff', '@review.json');
+  assert.ok(readReview(moved.dir).hunks.every((hunk) => !before.has(hunk.id)));
+});
+
+test('check --diff passes after a file moved and hunks kept its IDs', (t) => {
+  const first = runReviewData(t, { 'pr.diff': addedFile('src/A.php') }, 'hunks', '@pr.diff', '@review.json');
+  const moved = runReviewData(t, { 'pr.diff': addedFile('lib/A.php'), 'review.json': JSON.stringify(readReview(first.dir)) }, 'hunks', '@pr.diff', '@review.json');
+  const review = readReview(moved.dir);
+  review.notInAnyFlow = review.hunks.map((hunk) => hunk.id);
+  const result = runReviewData(t, { 'pr.diff': addedFile('lib/A.php'), 'review.json': JSON.stringify(review) }, 'check', '@review.json', '--diff', '@pr.diff');
+  assert.strictEqual(result.stdout, 'ok: every hunk is placed\n');
+});
+
+test('since: a file that the PR adds and that moved since the review gets its old path, also when all its hunks changed', (t) => {
+  const rename = 'diff --git a/src/A.php b/lib/A.php\nsimilarity index 80%\nrename from src/A.php\nrename to lib/A.php\n';
+  const changed = `${rename}--- a/src/A.php\n+++ b/lib/A.php\n@@ -1 +1 @@\n-a\n+x\n@@ -20 +20 @@\n-c\n+d\n`;
+  const files = { 'review.json': JSON.stringify(sinceReview()), 'old.diff': addedFile('src/A.php') };
+  const result = runReviewData(t, { ...files, 'new.diff': addedFile('lib/A.php', 'x', 'd'), 'since.diff': changed }, 'since', '@review.json', '@old.diff', '@new.diff', '@since.diff');
+  const since = readReview(result.dir).changesSince;
+  assert.deepStrictEqual(since.files, [{ path: 'lib/A.php', previousPath: 'src/A.php' }]);
+  assert.deepStrictEqual(Object.values(since.hunks).map((hunk) => hunk.lines), [['-a', '+x'], ['-c', '+d']]);
+  const onlyMoved = runReviewData(t, { ...files, 'new.diff': addedFile('lib/A.php'), 'since.diff': rename.replace('80%', '100%') }, 'since', '@review.json', '@old.diff', '@new.diff', '@since.diff');
+  assert.deepStrictEqual(readReview(onlyMoved.dir).changesSince.files, [{ path: 'lib/A.php', previousPath: 'src/A.php' }]);
+  assert.deepStrictEqual(readReview(onlyMoved.dir).changesSince.hunks, {});
+});
+
+test('mergeHunks: a binary file that left the PR does not give its ID to another binary file', () => {
+  const binary = (file) => `diff --git a/${file} b/${file}\nnew file mode 100644\nindex 0000000..3333333\nBinary files /dev/null and b/${file} differ\n`;
+  const [logo] = parseDiff(binary('img/logo.png'));
+  const [diagram] = mergeHunks(parseDiff(binary('docs/diagram.png')), [{ ...logo, explanation: 'The logo.' }]);
+  assert.notStrictEqual(diagram.id, logo.id);
+  assert.strictEqual(diagram.explanation, undefined);
+});
+
+test('check --diff reports a review.json that still has the old path of a moved file', (t) => {
+  const first = runReviewData(t, { 'pr.diff': addedFile('src/A.php') }, 'hunks', '@pr.diff', '@review.json');
+  const review = readReview(first.dir);
+  review.notInAnyFlow = review.hunks.map((hunk) => hunk.id);
+  const result = runReviewData(t, { 'pr.diff': addedFile('lib/A.php'), 'review.json': JSON.stringify(review) }, 'check', '@review.json', '--diff', '@pr.diff');
+  assert.strictEqual(result.status, 1);
+  assert.match(result.stdout, /^diff: hunk \S+ of lib\/A\.php is not in review\.json; run hunks again$/m);
+});
+
+test('since keys a hunk that changed after the review and then moved by its ID in review.json', (t) => {
+  // Reviewed with a and b; a resume saw c and b in src/A.php; then the file moved with the same lines.
+  const resumed = runReviewData(t, { 'pr.diff': addedFile('src/A.php', 'c') }, 'hunks', '@pr.diff', '@review.json');
+  const moved = runReviewData(t, { 'pr.diff': addedFile('lib/A.php', 'c'), 'review.json': JSON.stringify({ ...sinceReview(), hunks: readReview(resumed.dir).hunks }) }, 'hunks', '@pr.diff', '@review.json');
+  const review = readReview(moved.dir);
+  const since = 'diff --git a/src/A.php b/lib/A.php\nsimilarity index 80%\nrename from src/A.php\nrename to lib/A.php\n--- a/src/A.php\n+++ b/lib/A.php\n@@ -1 +1 @@\n-a\n+c\n';
+  const result = runReviewData(t, { 'review.json': JSON.stringify(review), 'old.diff': addedFile('src/A.php'), 'new.diff': addedFile('lib/A.php', 'c'), 'since.diff': since }, 'since', '@review.json', '@old.diff', '@new.diff', '@since.diff');
+  assert.deepStrictEqual(Object.keys(readReview(result.dir).changesSince.hunks), [review.hunks[0].id]);
+  assert.deepStrictEqual(checkSince({ ...readReview(result.dir), changesSince: { ...readReview(result.dir).changesSince, summary: 's', files: [{ path: 'lib/A.php', summary: 's' }] } }), []);
 });
