@@ -187,10 +187,46 @@ function assignIds(hunks) {
   });
 }
 
-// An unchanged hunk keeps its ID (see assignIds), so it also keeps its explanation across a resume.
+// A hunk of a file that moved keeps the ID it had before, so it keeps its explanation, its place in the flows and the
+// reviewer's state. Only a file with no hunk left at its old path moved; the same file is a hunk that kept its ID in an
+// earlier run. Lines that more than one hunk has, or no lines at all (a binary file, a rename), cannot tell which hunk is
+// which, so those hunks get no old ID.
+function keepMovedIds(hunks, previous) {
+  const ids = new Set(hunks.map((hunk) => hunk.id));
+  const previousIds = new Set(previous.map((hunk) => hunk.id));
+  const fresh = hunks.filter((hunk) => !previousIds.has(hunk.id));
+  if (!fresh.length) return hunks;
+  const files = new Set(hunks.map((hunk) => hunk.file));
+  const groups = new Map();
+  const group = (hunk) => {
+    const key = hunk.lines.join('\n');
+    if (!groups.has(key)) groups.set(key, { gone: [], fresh: [] });
+    return groups.get(key);
+  };
+  previous.filter((hunk) => !ids.has(hunk.id) && hunk.lines.length).forEach((hunk) => group(hunk).gone.push(hunk));
+  fresh.filter((hunk) => hunk.lines.length).forEach((hunk) => group(hunk).fresh.push(hunk));
+  const moved = new Map();
+  for (const { gone, fresh: [hunk, ...others] } of groups.values()) {
+    if (gone.length === 1 && hunk && !others.length && (gone[0].file === hunk.file || !files.has(gone[0].file))) moved.set(hunk, gone[0].id);
+  }
+  return hunks.map((hunk) => (moved.has(hunk) ? { ...hunk, id: moved.get(hunk) } : hunk));
+}
+
+// Get the whole files with the new path of each whole file that moved, so its one hunk is not split and keeps its ID.
+function movedWholeFiles(text, whole, previous) {
+  const files = new Set(parseDiff(text).map((hunk) => hunk.file));
+  const gone = previous.filter((hunk) => whole.has(hunk.file) && !files.has(hunk.file));
+  if (!gone.length) return whole;
+  const goneIds = new Set(gone.map((hunk) => hunk.id));
+  const joined = parseDiff(text, files).filter((hunk) => !whole.has(hunk.file));
+  const moved = keepMovedIds(joined, gone).filter((hunk) => goneIds.has(hunk.id)).map((hunk) => hunk.file);
+  return new Set([...whole, ...moved]);
+}
+
+// An unchanged hunk keeps its ID (see assignIds and keepMovedIds), so it also keeps its explanation across a resume.
 function mergeHunks(hunks, previous) {
   const old = new Map(previous.map((hunk) => [hunk.id, hunk]));
-  return hunks.map((hunk) => {
+  return keepMovedIds(hunks, previous).map((hunk) => {
     const kept = old.get(hunk.id);
     return kept ? { ...hunk, explanation: kept.explanation, explanationMore: kept.explanationMore } : hunk;
   });
@@ -299,14 +335,17 @@ function checkFlows(review) {
   };
 }
 
-// Compare the hunk IDs of review.json with those of the diff, split in hunks the way `hunks` splits it.
+// Compare the hunks of review.json with those of the diff, split in hunks the way `hunks` splits it. A hunk of a moved
+// file keeps its ID, so the file must match too.
 function checkDiff(review, diffText) {
-  const expected = parseDiff(diffText, new Set(review.wholeFiles || []));
-  const have = new Set((review.hunks || []).map((hunk) => hunk.id));
-  const want = new Set(expected.map((hunk) => hunk.id));
+  const hunks = review.hunks || [];
+  const expected = keepMovedIds(parseDiff(diffText, new Set(review.wholeFiles || [])), hunks);
+  const key = (hunk) => `${hunk.id} ${hunk.file}`;
+  const have = new Set(hunks.map(key));
+  const want = new Set(expected.map(key));
   return [
-    ...expected.filter((hunk) => !have.has(hunk.id)).map((hunk) => `hunk ${hunk.id} of ${hunk.file} is not in review.json; run hunks again`),
-    ...[...have].filter((id) => !want.has(id)).map((id) => `hunk ${id} is not in the diff; run hunks again`),
+    ...expected.filter((hunk) => !have.has(key(hunk))).map((hunk) => `hunk ${hunk.id} of ${hunk.file} is not in review.json; run hunks again`),
+    ...hunks.filter((hunk) => !want.has(key(hunk))).map((hunk) => `hunk ${hunk.id} is not in the diff; run hunks again`),
   ];
 }
 
@@ -318,19 +357,22 @@ function newestOwnReview(review) {
   return own.reduce((newest, entry) => (!newest || entry.submittedAt > newest.submittedAt ? entry : newest), null);
 }
 
-// The files of the new diff with a hunk that the old diff does not have: changed or moved since the old diff.
-// Both diffs are split with the same whole files, so an unchanged hunk has the same ID in both.
-function changedFiles(old, next) {
-  const oldIds = new Set(old.map((hunk) => hunk.id));
+// The files of the new diff with a hunk that the old diff does not have, or that moved: changed or moved since the old
+// diff. Both diffs are split with the same whole files, so an unchanged hunk has the same ID in both. `renames` maps each
+// path of the since diff that moved to its path before.
+function changedFiles(old, next, renames) {
+  const oldById = new Map(old.map((hunk) => [hunk.id, hunk]));
   const oldPaths = new Set(old.map((hunk) => hunk.file));
   const files = new Map();
   for (const hunk of next) {
-    if (oldIds.has(hunk.id) || files.has(hunk.file)) continue;
-    const entry = { path: hunk.file };
-    // A rename that the old diff did not have yet moved the file since then, from where the old diff had it.
-    if (hunk.oldFile !== hunk.file && !oldPaths.has(hunk.file)) {
-      entry.previousPath = old.find((before) => before.oldFile === hunk.oldFile)?.file || hunk.oldFile;
-    }
+    const before = oldById.get(hunk.id);
+    if (before?.file === hunk.file) continue;
+    const entry = files.get(hunk.file) || { path: hunk.file };
+    // A file that the PR adds has no rename in the PR's diff, so the since diff or a moved hunk gives where it was. A rename
+    // that the old diff did not have yet moved the file since then, from where the old diff had it.
+    const previousPath = renames.get(hunk.file) || before?.file
+      || (hunk.oldFile !== hunk.file && !oldPaths.has(hunk.file) ? old.find((other) => other.oldFile === hunk.oldFile)?.file || hunk.oldFile : null);
+    if (previousPath && !entry.previousPath) entry.previousPath = previousPath;
     files.set(hunk.file, entry);
   }
   // A file that only lost a hunk changed too, for example when the author reverted a part the reviewer asked about.
@@ -342,9 +384,9 @@ function changedFiles(old, next) {
 
 // The hunks of the new diff that the old diff does not have, each with the parts of the since diff (from the review
 // commit to the head commit) whose lines in the head commit overlap its own; {} when no part does.
-function sinceHunks(old, next, sinceText) {
+function sinceHunks(old, next, sinceParts) {
   const oldIds = new Set(old.map((hunk) => hunk.id));
-  const parts = sinceText ? parseDiff(sinceText).filter((part) => part.lines.length) : [];
+  const parts = sinceParts.filter((part) => part.lines.length);
   // A part that only removes lines has no line in the head commit; it sits after line newStart.
   const last = (start, count) => start + Math.max(count, 1) - 1;
   const result = {};
@@ -381,10 +423,18 @@ function writeSince(reviewFile, diffs) {
   const since = same ? { ...before } : { from: newest.commitId, to: review.pr.headSha };
   if (diffs) {
     const whole = new Set(review.wholeFiles || []);
-    const [old, next] = diffs.slice(0, 2).map((file) => parseDiff(fs.readFileSync(file, 'utf8'), whole));
+    const old = parseDiff(fs.readFileSync(diffs[0], 'utf8'), whole);
+    const parsed = parseDiff(fs.readFileSync(diffs[1], 'utf8'), whole);
+    // A hunk that only moved since the review has its ID of the old diff, so it counts as unchanged. The keys of `hunks`
+    // are the IDs that `hunks` gave review.json, which can differ when the hunk changed before it moved.
+    const next = keepMovedIds(parsed, old);
+    const inReview = keepMovedIds(parsed, review.hunks || []);
+    const reviewIds = new Map(next.map((hunk, index) => [hunk.id, inReview[index].id]));
+    const sinceParts = diffs[2] ? parseDiff(fs.readFileSync(diffs[2], 'utf8')) : [];
+    const renames = new Map(sinceParts.filter((part) => part.status === 'renamed').map((part) => [part.file, part.oldFile]));
     const summaries = new Map((since.files || []).map((file) => [file.path, file.summary]));
-    since.files = changedFiles(old, next).map((file) => (summaries.get(file.path) ? { ...file, summary: summaries.get(file.path) } : file));
-    since.hunks = sinceHunks(old, next, diffs[2] && fs.readFileSync(diffs[2], 'utf8'));
+    since.files = changedFiles(old, next, renames).map((file) => (summaries.get(file.path) ? { ...file, summary: summaries.get(file.path) } : file));
+    since.hunks = Object.fromEntries(Object.entries(sinceHunks(old, next, sinceParts)).map(([id, lines]) => [reviewIds.get(id), lines]));
   }
   review.changesSince = since;
   writeAtomic(reviewFile, JSON.stringify(review) + '\n');
@@ -665,8 +715,9 @@ function main([command, ...args]) {
   if (command === 'hunks' && reviewFile && !options.length) {
     const review = fs.existsSync(reviewFile) ? JSON.parse(fs.readFileSync(reviewFile, 'utf8')) : {};
     // A later run must not split a whole file again, so the paths of earlier runs stay.
-    const whole = new Set([...(review.wholeFiles || []), ...passed, ...(review.generated?.files || []).map((file) => file.path)]);
-    review.hunks = mergeHunks(parseDiff(fs.readFileSync(diffFile, 'utf8'), whole), review.hunks || []);
+    const text = fs.readFileSync(diffFile, 'utf8');
+    const whole = movedWholeFiles(text, new Set([...(review.wholeFiles || []), ...passed, ...(review.generated?.files || []).map((file) => file.path)]), review.hunks || []);
+    review.hunks = mergeHunks(parseDiff(text, whole), review.hunks || []);
     review.wholeFiles = [...whole];
     writeAtomic(reviewFile, JSON.stringify(review) + '\n');
     review.hunks.forEach((hunk) => console.log(`${hunk.id} ${hunk.file} ${hunk.explanation ? 'kept' : 'new'} +${count(hunk, '+')} -${count(hunk, '-')}`));

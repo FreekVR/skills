@@ -150,6 +150,8 @@ If you can ask a structured multiple-choice question, use it for both rounds; ot
 
 This is the most important step. Take the time it needs: read the surrounding code, not only the diff.
 
+On a resume with a new head commit (`references/resume.md`), the flows are already there. Keep them and their order. Place only the hunks that `hunks` printed as `new`: in the flow whose code they change or use, in `notInAnyFlow`, or, for a generated hunk, in the generated group, as the rules below say. Remove the steps whose hunk is gone. Change or add a flow only for a new hunk that fits no flow. Do not build the flows again.
+
 - Untangle the changes (change untangling, Barnett et al., ICSE 2015): split the PR into groups of changes that depend on each other, where one change defines or calls code that another change uses. Each group becomes a flow.
   - A hunk that two groups use, such as a shared function, goes in both flows.
   - Documentation, tests and configuration go next to the changed code they document, test or configure, in each flow that has it.
