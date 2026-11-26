@@ -419,6 +419,39 @@ test('watchReview resets the idle timer on another event', async (t) => {
   assert.strictEqual(idle, 0);
 });
 
+test('watchReview resets the idle timer when the reviewer changes reviewer.json', async (t) => {
+  const dir = idleDir(t, { watcherPid: 1 });
+  let idle = 0;
+  t.after(watchReview(dir, () => {}, 20, { idleMinutes: LIMIT, onIdle: () => idle++ }));
+  const started = lastEventAtOf(dir);
+  await sleep(400);
+  fs.writeFileSync(path.join(dir, 'reviewer.json'), '{"seen":["h1"]}');
+  await sleep(400);
+  assert.notStrictEqual(lastEventAtOf(dir), started);
+  assert.strictEqual(idle, 0);
+  await sleep(600);
+  assert.strictEqual(idle, 1);
+});
+
+test('watchReview saves the time of a reviewer.json change once, not on every tick', async (t) => {
+  const dir = idleDir(t, { watcherPid: 1 });
+  t.after(watchReview(dir, () => {}, 20, { idleMinutes: LIMIT }));
+  await sleep(50);
+  fs.writeFileSync(path.join(dir, 'reviewer.json'), '{"seen":["h1"]}');
+  await sleep(100);
+  const saved = fs.statSync(path.join(dir, 'session.json')).mtimeMs;
+  await sleep(200);
+  assert.strictEqual(fs.statSync(path.join(dir, 'session.json')).mtimeMs, saved);
+});
+
+test('watchReview with restart is not idle when reviewer.json changed after lastEventAt', (t) => {
+  const dir = idleDir(t, { watcherPid: null, lastEventAt: new Date(Date.now() - 31 * 60000).toISOString(), eventsOffset: 0 });
+  fs.writeFileSync(path.join(dir, 'reviewer.json'), '{"seen":["h1"]}');
+  let idle = 0;
+  t.after(watchReview(dir, () => {}, 20, { restart: true, onIdle: () => idle++ }));
+  assert.strictEqual(idle, 0);
+});
+
 test('watchReview with restart prints the events written while no watch ran, and is not idle then', async (t) => {
   const old = new Date(Date.now() - 5 * 60000).toISOString();
   const dir = idleDir(t, { watcherPid: null, lastEventAt: old, eventsOffset: 0 });

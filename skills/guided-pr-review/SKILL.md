@@ -61,7 +61,7 @@ Give the user the review page before you prepare the review, so they can follow 
    - Run it in a way that notifies you of each new line it prints, for example by monitoring the process output. A background command that reports only when it exits does not wake you for events, so the review page waits for an answer that never comes.
    - It records this session in `session.json`, so the review page can tell the user how to come back to this session, and prints each event from the review page as an `EVENT` line. While it runs, the review page shows that an agent is connected.
    - When it exits 4, another live process watches this review: stop and tell the user to continue the review in that session.
-   - After 30 minutes without an event other than `check`, it prints `IDLE` and exits.
+   - After 30 minutes without an event other than `check` and without a change to `reviewer.json`, it prints `IDLE` and exits.
 
 While a review page can be open and you still work on that review, run `node scripts/review-data.js preparing <review-dir> "<what you do now>"` at the start of each step, for example "Finding the flows" or "Running the AI reviews". When the flows of step 7 and the findings of step 8 are in `review.json`, run `node scripts/review-data.js prepared <review-dir>`.
 
