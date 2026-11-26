@@ -81,10 +81,10 @@ function watchEvents(file, onLine, interval = 300, startOffset = null, onOffset 
   return () => clearInterval(timer);
 }
 
-// onIdle runs when no event other than check came for idleMinutes. The page sends a check every 5 minutes while it is
-// open, so checks must not keep the agent alive. session.json keeps lastEventAt and eventsOffset (how far events.jsonl
-// is read), so a restart of a watch that ended (restart: true) prints the events written in the gap and can tell at
-// once that the review was quiet.
+// onIdle runs when no event other than check came, and reviewer.json did not change, for idleMinutes. The page sends a
+// check every 5 minutes while it is open, so checks must not keep the agent alive. session.json keeps lastEventAt and
+// eventsOffset (how far events.jsonl is read), so a restart of a watch that ended (restart: true) prints the events
+// written in the gap and can tell at once that the review was quiet.
 function watchReview(dir, print, interval = 300, { idleMinutes = 30, onIdle = () => {}, restart = false } = {}) {
   const sessionFile = path.join(dir, 'session.json');
   const idleMs = idleMinutes * 60000;
@@ -98,8 +98,17 @@ function watchReview(dir, print, interval = 300, { idleMinutes = 30, onIdle = ()
   if (!saved?.lastEventAt) save({ lastEventAt: lastEventAt.toISOString() });
   const startOffset = restart && Number.isInteger(saved?.eventsOffset) ? saved.eventsOffset : null;
   let idle = false;
+  const reviewerFile = path.join(dir, 'reviewer.json');
   const checkIdle = () => {
-    if (idle || Date.now() - lastEventAt.getTime() < idleMs) return;
+    if (idle) return;
+    // Reading hunks, marking them seen and writing remarks change only reviewer.json, and send no event.
+    // A Date keeps whole milliseconds only, so the time is rounded down to compare with lastEventAt.
+    const changed = Math.floor(mtimeOf(reviewerFile));
+    if (changed > lastEventAt.getTime()) {
+      lastEventAt = new Date(changed);
+      save({ lastEventAt: lastEventAt.toISOString() });
+    }
+    if (Date.now() - lastEventAt.getTime() < idleMs) return;
     idle = true;
     onIdle();
   };
@@ -145,10 +154,13 @@ function listReviews(root = stateRoot()) {
 
 // The time the agent or the reviewer last changed the review, or sent an event; session.json is left out, a restart writes it.
 function lastActivity(dir) {
-  const times = ['review.json', 'reviewer.json', 'events.jsonl'].map((file) => {
-    try { return fs.statSync(path.join(dir, file)).mtimeMs; } catch { return 0; }
-  });
+  const times = ['review.json', 'reviewer.json', 'events.jsonl'].map((file) => mtimeOf(path.join(dir, file)));
   return new Date(Math.max(...times)).toISOString();
+}
+
+// Get the time a file last changed, in milliseconds, or 0 when it does not exist.
+function mtimeOf(file) {
+  try { return fs.statSync(file).mtimeMs; } catch { return 0; }
 }
 
 // Delete a review: first its worktree, through git, then its directory. A main clone is never removed, and a review

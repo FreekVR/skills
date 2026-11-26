@@ -38,12 +38,13 @@
 //                                                        Record this session in session.json, then print each new
 //                                                        event in events.jsonl as an "EVENT <json>" line until stopped.
 //                                                        Exit 4 when another running process watches this review.
-//                                                        When no event other than "check" came for <n> minutes
-//                                                        (default 30), it prints "IDLE" and exits 0.
+//                                                        When no event other than "check" came and reviewer.json did
+//                                                        not change for <n> minutes (default 30), it prints "IDLE"
+//                                                        and exits 0.
 //                                                        With --restart, which an agent uses only to restart a watch
 //                                                        that ended, it also prints the events written while no
-//                                                        watch ran, keeps the time of the last such event and prints
-//                                                        "IDLE" at once when it is older than the limit. With
+//                                                        watch ran, keeps the time of the last such event or change
+//                                                        and prints "IDLE" at once when it is older than the limit. With
 //                                                        --resume, which an agent uses when it resumes a review, it
 //                                                        also prints the events written while no watch ran, with a
 //                                                        fresh limit. Without either, it starts at the end of
