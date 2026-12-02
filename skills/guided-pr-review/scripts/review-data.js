@@ -283,7 +283,7 @@ function checkComments(review) {
   ];
   for (const [kind, comment] of comments) {
     // An outdated comment has no line in the current diff, and a comment on a whole file has none at all.
-    if (comment.line == null && !comment.outdated && comment.subjectType !== 'file') problems.push(`comment: ${kind} ${comment.id} has no line`);
+    if (comment.line == null && !comment.outdated && comment.subjectType?.toUpperCase() !== 'FILE') problems.push(`comment: ${kind} ${comment.id} has no line`);
     const hunk = comment.line != null ? hunkAtLine(hunks, comment.path, comment.line, comment.side) : null;
     if (hunk && hunk.id !== comment.hunkId) problems.push(`comment: ${kind} ${comment.id} is in hunk ${hunk.id}, but its hunkId is ${comment.hunkId ?? 'null'}`);
   }

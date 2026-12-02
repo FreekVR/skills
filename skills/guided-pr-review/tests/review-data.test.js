@@ -202,7 +202,8 @@ test('check rejects a comment without a line, and one whose hunkId is not the hu
       { id: 'c1', path: 'src/a.ts', line: 11, side: 'LEFT', hunkId: null },
       { id: 'c2', path: 'src/a.ts', line: 30, side: 'RIGHT', hunkId: null },
       { id: 'c3', path: 'src/a.ts', line: null, side: 'RIGHT', hunkId: null, outdated: true },
-      { id: 'c4', path: 'src/a.ts', line: null, side: null, hunkId: null, subjectType: 'file' },
+      { id: 'c4', path: 'src/a.ts', line: null, side: null, hunkId: null, subjectType: 'FILE' },
+      { id: 'c5', path: 'src/a.ts', line: null, side: null, hunkId: null, subjectType: 'file' },
     ],
     ownRemarks: [
       { id: 'gh-1', state: 'pending', path: 'src/b.ts', line: null, side: 'RIGHT', hunkId: null },
