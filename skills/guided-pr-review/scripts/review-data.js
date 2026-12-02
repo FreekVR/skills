@@ -9,7 +9,8 @@
 //   node review-data.js generated <diff-file> <root>     Print the generated files of a diff as JSON, found by signal. The root
 //                                                        holds the head version of the files at their repo paths.
 //   node review-data.js check <review-file> [--diff <diff-file>]
-//                                                        Check that every hunk is in a flow or in "notInAnyFlow".
+//                                                        Check that every hunk is in a flow or in "notInAnyFlow",
+//                                                        and that every comment has its line and the hunk of that line.
 //                                                        With --diff, also check that the hunks of review.json are
 //                                                        the hunks of that diff.
 //   node review-data.js since <review-file> [<old-diff> <new-diff> [<since-diff>]]
@@ -264,6 +265,29 @@ function checkFixes(review) {
     ...(review.reviewComments || []).filter((comment) => comment.resolved && !comment.fix).map((comment) => `comment ${comment.id} is resolved but has no fix`),
     ...(review.ownRemarks || []).filter((own) => own.state === 'posted' && !own.fix).map((own) => `own comment ${own.id} is posted but has no fix`),
   ];
+}
+
+// GitHub counts a LEFT line in the old file and a RIGHT line in the new file.
+function hunkAtLine(hunks, file, line, side) {
+  const [start, lines] = side === 'LEFT' ? ['oldStart', 'oldLines'] : ['newStart', 'newLines'];
+  return hunks.find((hunk) => hunk.file === file && hunk[start] <= line && line < hunk[start] + hunk[lines]);
+}
+
+// A comment without its line or hunk shows on the whole PR instead of on its code.
+function checkComments(review) {
+  const hunks = review.hunks || [];
+  const problems = [];
+  const comments = [
+    ...(review.reviewComments || []).map((comment) => ['comment', comment]),
+    ...(review.ownRemarks || []).map((own) => ['own comment', own]),
+  ];
+  for (const [kind, comment] of comments) {
+    // An outdated comment has no line in the current diff, and a comment on a whole file has none at all.
+    if (comment.line == null && !comment.outdated && comment.subjectType !== 'file') problems.push(`comment: ${kind} ${comment.id} has no line`);
+    const hunk = comment.line != null ? hunkAtLine(hunks, comment.path, comment.line, comment.side) : null;
+    if (hunk && hunk.id !== comment.hunkId) problems.push(`comment: ${kind} ${comment.id} is in hunk ${hunk.id}, but its hunkId is ${comment.hunkId ?? 'null'}`);
+  }
+  return problems;
 }
 
 // A criterion that is not met needs one finding for the whole PR; a finding for any other verdict is stale.
@@ -734,6 +758,7 @@ function main([command, ...args]) {
     const { missing, unknown, withoutWhy, stack, criteria, fixes } = checkFlows(review);
     const generated = checkGenerated(review);
     const since = checkSince(review);
+    const comments = checkComments(review);
     const diff = args.length === 3 ? checkDiff(review, fs.readFileSync(args[2], 'utf8')) : [];
     missing.forEach((id) => console.log(`missing: ${id} is not in any flow and not in notInAnyFlow`));
     unknown.forEach((id) => console.log(`unknown: ${id} is not a hunk of this PR`));
@@ -743,8 +768,9 @@ function main([command, ...args]) {
     fixes.forEach((problem) => console.log(`fix: ${problem}`));
     generated.forEach((problem) => console.log(problem));
     since.forEach((problem) => console.log(problem));
+    comments.forEach((problem) => console.log(problem));
     diff.forEach((problem) => console.log(`diff: ${problem}`));
-    if (missing.length || unknown.length || withoutWhy.length || stack.length || criteria.length || fixes.length || generated.length || since.length || diff.length) {
+    if (missing.length || unknown.length || withoutWhy.length || stack.length || criteria.length || fixes.length || generated.length || since.length || comments.length || diff.length) {
       return 1;
     }
     console.log('ok: every hunk is placed');
@@ -838,4 +864,4 @@ if (require.main === module) {
   process.exitCode = main(process.argv.slice(2));
 }
 
-module.exports = { detectGenerated, parseDiff, mergeHunks, checkFlows, checkGenerated, checkSince, parseWatchArgs };
+module.exports = { detectGenerated, parseDiff, mergeHunks, checkFlows, checkGenerated, checkSince, checkComments, parseWatchArgs };
