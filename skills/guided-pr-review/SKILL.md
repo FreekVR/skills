@@ -137,14 +137,35 @@ Read the target repository's contribution guide and agent instruction files, if 
 
 Let the user choose what runs:
 
-1. Read `references/checks.md` first. Look through the skills available to you for ones that review code. Use skills only, not agent types. Keep the ones that fit this PR's language, platform and kind of change, and drop a skill that duplicates another one or a check in `references/checks.md`.
-2. Ask the user which angles to run, all selected at the start, each with one line on what it checks: spec (acceptance criteria and scope), code standards (conventions, new concepts and new terms), sources (hardcoded values and factual claims), and tests and breaking changes. When `generated.files` is not empty, add the angle generated files: does the output match its source, hand edits, changes the source does not explain, breaks handwritten code.
-3. For the angles the user kept, ask which review skills to use: each skill by its exact name, with its angle and one line on why it fits, all selected at the start. An angle with no fitting skill runs its checks only; a skill that fits no angle gets an option of its own. Say how many subagents you would start; the test coverage check runs in this session and does not count.
-4. Run only what the user chose, once for each PR. If you can start a subagent, run the chosen checks there, in no more subagents than the user agreed to, in the background, and go on with step 7. Otherwise, run them yourself in step 8. The test coverage check always runs in this session, in step 8.
+1. Read `references/checks.md` first. Look through the skills available to you for ones that review code. Use skills only, not agent types. Keep the ones that fit this PR's language, platform and kind of change, and drop a skill that duplicates another one. Offer each skill under the one angle it fits best, or as an extra angle.
+2. Ask the angle question, then the skill questions, in the format below.
+3. Run only what the user chose, once for each PR: one subagent for each angle the user kept, and one for each extra angle. The subagent of an angle runs the checks of that angle, with the skill the user chose for it; the skill does not replace the checks. If you can start a subagent, run them in the background and go on with step 7. Otherwise, run the same checks and skills yourself in step 8. When the user kept the tests angle, the test coverage check runs in this session, in step 8.
 
-A review with `changesSince.hunks` is a re-review: the checks, the test coverage check too, MUST get only the hunks in it, and the first question says so. For each hunk, the lines of its entry are what to check, and the whole hunk and its file are context only; for an entry `{}`, the whole hunk is what to check. Without `hunks`, the checks get every hunk.
+The angles:
 
-If you can ask a structured multiple-choice question, use it for both rounds; otherwise ask in the chat. While a review page of this session is open, run `waiting` before you ask, as step 2 says.
+| Key | Label | What it checks | Checks in `references/checks.md` |
+|---|---|---|---|
+| `spec` | Spec | Acceptance criteria and scope. | Acceptance criteria; no changes beyond the tickets. |
+| `code-standards` | Code standards | Conventions, new concepts and new terms. | Conventions; new concepts; new terms. |
+| `sources` | Sources | Hardcoded values and factual claims. | Hardcoded values; factual claims. |
+| `tests` | Tests and breaking changes | Test coverage and breaking changes. | Test coverage, in this session; breaking changes. |
+| `generated` | Generated files | Output against its source, hand edits, changes the source does not explain, broken handwritten code. | Generated files. Only when `generated.files` is not empty. |
+
+The angle question:
+
+- One multi-select question. header: `Angles`. question: `Which angles should the AI review check?` When you can start subagents, add: `Each angle runs in its own subagent.` On a re-review, add: `Only the <n> hunks changed since your last review.`
+- Options: one for each angle in the table except generated files. label: the angle's Label. description: its What it checks.
+- When `generated.files` is not empty, a second question. Single-select. header: `Generated`. question: `Also check the generated files?` Options: `Yes`, with the What it checks of generated files, and `No`.
+
+The skill questions, after the answer:
+
+- For each kept angle with a fitting skill, one single-select question. header: `Skill`. question: `Which review skill should the <Label> angle use? Every <Label> check runs in any case.` Options: at most 3 fitting skills, skills of the target project first, each with label the exact skill name and description why it fits this PR; then `No skill`, with description `Only the <Label> checks run.`
+- Then, for skills that fit the code of this PR but no angle, such as an accessibility review for frontend changes or a visual check for a lot of CSS, one multi-select question. header: `Extra`. question: `Which skills should also run as an extra angle?` When you can start subagents, add: `Each one starts one more subagent.` Options: at most 4 such skills, each with label the exact skill name and description `Extra angle: <why it fits this PR>`. With only one such skill, make it single-select and add `No extra angle` last.
+- Leave out a question that has no skill to offer.
+
+Ask them in plain chat text: each question with its options as a numbered list of `label: description`. While a review page of this session is open, run `waiting` before you ask, as step 2 says. Only `references/stack.md` allows a structured multiple-choice question; ask at most 4 questions in one call there, and the rest after the answer.
+
+A review with `changesSince.hunks` is a re-review: the checks, the test coverage check too, MUST get only the hunks in it, and the angle question says so. For each hunk, the lines of its entry are what to check, and the whole hunk and its file are context only; for an entry `{}`, the whole hunk is what to check. Without `hunks`, the checks get every hunk.
 
 ### 7. Find the flows
 
@@ -181,7 +202,7 @@ Write each finding:
 
 - Attach it to the hunk and line it is about, or set `hunkId` to null for a finding about the whole PR.
 - On a re-review, keep a finding of the checks only on an added line of an entry in `changesSince.hunks`, on any line of a hunk whose entry is `{}`, or on the whole PR; the reviewer saw the other lines in their last review.
-- Set `sources` to what found it: the exact name of the review skill, or `check:<angle>` for a built-in check, for example `check:spec`. The angles are `spec`, `code-standards`, `sources`, `tests` and `generated`.
+- Set `sources` to what found it: the exact name of the review skill, or `check:<key>` for a built-in check, with the key of its angle from the table in step 6, for example `check:spec`.
 - When an open ticket in `context.relatedTickets` already covers it, name that ticket's key in the finding.
 - Write `body` as the comment text that would be posted, without the title, the severity label and the disclosure; the review page posts the finding as a header line `**severity(rule): title**`, then the body, then the disclosure, unless the reviewer edited the text.
 - Write `body` in GitHub markdown: short paragraphs, a list for separate points, code in backticks, and a `suggestion` block for a concrete fix. In the JSON, write each line break as `\n`.

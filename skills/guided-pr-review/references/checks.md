@@ -4,17 +4,16 @@ Read this before the checks of step 6 start, and before you run checks yourself 
 
 Give each subagent a brief with these parts, and nothing more:
 
-1. The checks it runs: one review skill, or one or more of the built-in checks below, with their text. Run the test coverage check yourself, not in a subagent, because it reads the CI checks and bot comments with this session's tools.
+1. The checks it runs: for an angle, every check of that angle in the table of `SKILL.md` step 6, with their text, and the review skill the user chose for it, if any; for an extra angle, its skill only. Tell a subagent with a skill and checks that the skill does not replace the checks: it MUST run every check in its brief. Run the test coverage check yourself, not in a subagent, because it reads the CI checks and bot comments with this session's tools.
 2. Where the PR is: the repository, the PR number, the head commit, the path of the diff file from step 4, and the list of hunks with their ID, file and line ranges. For a big PR, also the worktree path. Also the paths in `generated.files`: every check except the generated files check MUST skip these files, also a hunk that later becomes a flow step. Tell the subagent where its review skill reads the code: for a big PR, run the skill from the worktree, because a review skill can read the git diff of the folder it runs in; for a small PR, give the skill the diff file instead.
 3. The scope summary: a few lines on what the tickets and issues, with their comments, say this PR must and must not do, for example that it is a quick fix. Write it once per PR and give every subagent the same text. The checks of acceptance criteria and scope also get the tickets as read in step 3. You MUST NOT give a subagent the earlier review comments, the PR conversation or the user's remarks.
 4. The code rules, and the severity labels with their meanings from step 5.
-5. The answer format: a JSON list of findings, each with `hunkId` (null for the whole PR), `line`, `side`, `severity`, `title`, `body` and `rule`; an empty list when the checks find nothing. The acceptance criteria check also returns, per criterion ID, a `verdict` and a one-line `note`.
+5. The answer format: a JSON list of findings, each with `hunkId` (null for the whole PR), `line`, `side`, `severity`, `title`, `body`, `rule` and `sources`: a list with the exact skill name when its skill found the finding, else `check:<key>` with the key of its angle; an empty list when the checks find nothing. The acceptance criteria check also returns, per criterion ID, a `verdict` and a one-line `note`.
 
 Leave out your own view of the PR, the flows, and the findings of other checks, so each subagent reviews the code without your conclusions. When a review skill answers in its own format, convert its findings to this format yourself and keep its wording in `body`.
 
 The checks:
 
-- [ ] Use the review skills that are available to you. Skills of the target project take precedence.
 - [ ] Verify that the PR meets the acceptance criteria of the linked tickets. Give each criterion a `verdict` and a one-line `note`.
   - For each criterion with the verdict `not-met`, you MUST also write one finding for the whole PR (`hunkId` null) with `rule` `acceptance-criteria`, the criterion ID at the start of its `title`, a `body` that says what is missing, and the severity the user's conventions give a missing requirement, else `major`. `check` rejects a `not-met` criterion without such a finding.
   - When a criterion becomes `met` or `elsewhere`, remove its finding.
