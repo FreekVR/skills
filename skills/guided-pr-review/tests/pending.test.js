@@ -100,3 +100,17 @@ test('the agent counts as working until the page has an answer, then follows the
   pageState.agent = { connected: true, waiting: null };
   assert.strictEqual(posting.agentState(), 'working');
 });
+
+test('importing a pending own comment keeps the lines it spans', () => {
+  globalThis.$fetch = async () => {};
+  pageState.reviewer = { remarks: [], imported: [], summary: '' };
+  pageState.review = { conventions: { severities: ['minor'] }, ownRemarks: [
+    { id: 'gh-1', state: 'pending', hunkId: 'h1', startLine: 10, startSide: 'RIGHT', line: 14, side: 'RIGHT', body: 'range' },
+    { id: 'gh-2', state: 'pending', hunkId: 'h1', line: 3, side: 'LEFT', body: 'one line' },
+  ] };
+  posting.importOwnReview();
+  assert.deepStrictEqual(pageState.reviewer.remarks.map(({ id, startLine, startSide, line, side }) => ({ id, startLine, startSide, line, side })), [
+    { id: 'gh-1', startLine: 10, startSide: 'RIGHT', line: 14, side: 'RIGHT' },
+    { id: 'gh-2', startLine: undefined, startSide: undefined, line: 3, side: 'LEFT' },
+  ]);
+});
