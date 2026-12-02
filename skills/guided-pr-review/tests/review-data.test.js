@@ -6,7 +6,7 @@ const assert = require('node:assert');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { parseDiff, mergeHunks, checkFlows, checkGenerated, checkSince, parseWatchArgs, detectGenerated } = require('../scripts/review-data.js');
+const { parseDiff, mergeHunks, checkFlows, checkGenerated, checkSince, checkComments, parseWatchArgs, detectGenerated } = require('../scripts/review-data.js');
 const { execFileSync, spawnSync, spawn } = require('child_process');
 const { reviewDir, writeSession, listReviews, removeReview, watchEvents, watchReview, stackStatus, setWaiting, readWaiting, agentStatus, readPreparing, setPreparing } = require('../scripts/reviews.js');
 
@@ -189,6 +189,34 @@ test('check rejects a resolved comment and a posted own comment without the AI t
     'comment c1 is resolved but has no fix',
     'own comment gh-1 is posted but has no fix',
     'own comment gh-2 is posted but has no fix',
+  ]);
+});
+
+test('check rejects a comment without a line, and one whose hunkId is not the hunk that holds its line', () => {
+  const review = {
+    hunks: [
+      { id: 'h1', file: 'src/a.ts', oldStart: 10, oldLines: 3, newStart: 12, newLines: 4 },
+      { id: 'h2', file: 'src/b.ts', oldStart: 1, oldLines: 0, newStart: 1, newLines: 5 },
+    ],
+    reviewComments: [
+      { id: 'c1', path: 'src/a.ts', line: 11, side: 'LEFT', hunkId: null },
+      { id: 'c2', path: 'src/a.ts', line: 30, side: 'RIGHT', hunkId: null },
+      { id: 'c3', path: 'src/a.ts', line: null, side: 'RIGHT', hunkId: null, outdated: true },
+      { id: 'c4', path: 'src/a.ts', line: null, side: null, hunkId: null, subjectType: 'file' },
+    ],
+    ownRemarks: [
+      { id: 'gh-1', state: 'pending', path: 'src/b.ts', line: null, side: 'RIGHT', hunkId: null },
+      { id: 'gh-2', state: 'posted', path: 'src/a.ts', line: 15, side: 'RIGHT', hunkId: null },
+      { id: 'gh-3', state: 'posted', path: 'src/b.ts', line: 3, side: 'RIGHT', hunkId: 'h2' },
+      { id: 'gh-4', state: 'posted', path: 'src/a.ts', line: 16, side: 'RIGHT', hunkId: null },
+      { id: 'gh-5', state: 'posted', path: 'src/a.ts', line: 13, side: 'RIGHT', hunkId: 'h2' },
+    ],
+  };
+  assert.deepStrictEqual(checkComments(review), [
+    'comment: comment c1 is in hunk h1, but its hunkId is null',
+    'comment: own comment gh-1 has no line',
+    'comment: own comment gh-2 is in hunk h1, but its hunkId is null',
+    'comment: own comment gh-5 is in hunk h1, but its hunkId is h2',
   ]);
 });
 
