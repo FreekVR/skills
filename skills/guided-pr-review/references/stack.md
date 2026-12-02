@@ -18,7 +18,7 @@ A stack is a chain of PRs in one repository: each PR's base branch is the head b
 
 ## Steps 6 and 8: the AI reviews
 
-- Ask both rounds (angles, then skills) again for each PR.
+- Ask the angle question and the skill questions again for each PR.
 - A finding goes to the PR that adds or changes the line. You MUST NOT repeat a finding that another review in this stack already has; name that PR instead.
 - For each finding, decide how far to read in the other PRs. For a local problem, such as a wrong value or a missing check, read only their changes to the same file and lines. For a flow that this PR does not finish, follow that flow into the later PRs, and read only the files and functions on its path.
 - You MUST give every finding a `stack` field: what the other PRs do with it.
@@ -44,8 +44,8 @@ A stack is a chain of PRs in one repository: each PR's base branch is the head b
   3. Follow `references/resume.md` from item 3 for that PR, and keep handling the events of the other reviews in between.
 - The angle and skill questions of a review that `start-review` started are the one exception to plain chat questions:
   1. Run `waiting` for every review directory this session handles.
-  2. Ask the structured multiple-choice question. While it is open, the events of the other reviews wait; the review pages show the reviewer that you wait.
-  3. After the answer, run `answered`, then handle the events that came in.
+  2. Ask them as structured multiple-choice questions. While they are open, the events of the other reviews wait; the review pages show the reviewer that you wait.
+  3. After the answer to the last skill question, run `answered`, then handle the events that came in.
 
 ## Step 10: finish
 
